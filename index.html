@@ -514,21 +514,30 @@
         bottom: 170px;
         z-index: 8;
         display: none;
-        grid-template-columns: repeat(3, 48px);
-        grid-template-rows: repeat(2, 48px);
-        gap: 6px;
+        grid-template-columns: repeat(3, 58px);
+        grid-template-rows: repeat(2, 58px);
+        gap: 8px;
+        -webkit-user-select: none;
+        user-select: none;
       }
       #dpad button {
-        border-radius: 12px;
+        border-radius: 16px;
         border: 1px solid var(--line);
-        background: rgba(17, 18, 21, 0.72);
+        background: rgba(17, 18, 21, 0.78);
         color: var(--ink);
-        font-size: 16px;
-        backdrop-filter: blur(10px);
+        font-size: 20px;
+        line-height: 1;
+        backdrop-filter: blur(12px);
         touch-action: none;
+        -webkit-tap-highlight-color: transparent;
+        transition:
+          background 0.12s,
+          transform 0.12s;
       }
+      #dpad button.press,
       #dpad button:active {
-        background: rgba(217, 180, 131, 0.3);
+        background: rgba(217, 180, 131, 0.38);
+        transform: scale(0.95);
       }
       body.touch #dpad {
         display: grid;
@@ -653,11 +662,16 @@
         #dpad {
           display: grid;
           bottom: auto;
-          top: 52%;
+          top: 50%;
           left: 10px;
           transform: translateY(-50%);
-          grid-template-columns: repeat(3, 44px);
-          grid-template-rows: repeat(2, 44px);
+          grid-template-columns: repeat(3, 60px);
+          grid-template-rows: repeat(2, 60px);
+          gap: 9px;
+        }
+        #dpad button {
+          font-size: 22px;
+          border-radius: 17px;
         }
         #toast {
           bottom: auto;
@@ -668,6 +682,11 @@
         }
       }
       @media (max-width: 420px) {
+        #dpad {
+          grid-template-columns: repeat(3, 54px);
+          grid-template-rows: repeat(2, 54px);
+          gap: 7px;
+        }
         #hud .brand h1 {
           font-size: 18px;
         }
@@ -3418,6 +3437,7 @@
       };
       const keys = new Set();
       const touchMove = { f: false, b: false, l: false, r: false };
+      const dpadPtrs = new Map(); // pointerId -> direction currently held on the pad
       let started = false,
         locked = false,
         lookId = null,
@@ -3468,6 +3488,12 @@
 
       const vel = { x: 0, z: 0 };
       function updatePlayer(dt) {
+        // if no finger is on the pad any more, nothing may keep walking
+        if (
+          dpadPtrs.size === 0 &&
+          (touchMove.f || touchMove.b || touchMove.l || touchMove.r)
+        )
+          syncDpad();
         let f = 0,
           s = 0;
         if (keys.has('KeyW') || keys.has('ArrowUp') || touchMove.f) f += 1;
@@ -3495,10 +3521,10 @@
           tz = (fz * f + rz * s) * sp;
         }
         // ease in/out so the walk starts and stops smoothly instead of snapping
-        const ak = 1 - Math.exp(-(input ? 9 : 12) * dt);
+        const ak = 1 - Math.exp(-(input ? 9 : 22) * dt);
         vel.x += (tx - vel.x) * ak;
         vel.z += (tz - vel.z) * ak;
-        if (Math.hypot(vel.x, vel.z) < 0.01) {
+        if (!input && Math.hypot(vel.x, vel.z) < 0.06) {
           vel.x = 0;
           vel.z = 0;
         }
@@ -3657,7 +3683,11 @@
         mouseDrag = null;
         pinch = 0;
         keys.clear();
+        dpadPtrs.clear();
         touchMove.f = touchMove.b = touchMove.l = touchMove.r = false;
+        document
+          .querySelectorAll('#dpad button.press')
+          .forEach((b) => b.classList.remove('press'));
       }
       function pinchSpan() {
         const a = [...ptrs.values()];
@@ -3798,21 +3828,37 @@
         { passive: false },
       );
 
+      function syncDpad() {
+        touchMove.f = touchMove.b = touchMove.l = touchMove.r = false;
+        for (const m of dpadPtrs.values()) touchMove[m] = true;
+      }
       document.querySelectorAll('#dpad button').forEach((btn) => {
         const m = btn.dataset.move;
-        const on = (e) => {
+        btn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
-          touchMove[m] = true;
-        };
+          try {
+            btn.setPointerCapture(e.pointerId);
+          } catch (_) {}
+          dpadPtrs.set(e.pointerId, m);
+          btn.classList.add('press');
+          syncDpad();
+        });
         const off = (e) => {
-          e.preventDefault();
-          touchMove[m] = false;
+          if (dpadPtrs.delete(e.pointerId)) syncDpad();
+          if (![...dpadPtrs.values()].includes(m))
+            btn.classList.remove('press');
         };
-        btn.addEventListener('pointerdown', on);
-        btn.addEventListener('pointerup', off);
-        btn.addEventListener('pointercancel', off);
-        btn.addEventListener('pointerleave', off);
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) =>
+          btn.addEventListener(t, off),
+        );
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
+      // belt and braces: any release anywhere clears that pointer's walk command
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) =>
+        window.addEventListener(t, (e) => {
+          if (dpadPtrs.delete(e.pointerId)) syncDpad();
+        }),
+      );
 
       /* ---------------- hints / toast ---------------- */
       let hintTimer = 0;
