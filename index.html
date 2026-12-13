@@ -530,6 +530,8 @@
         backdrop-filter: blur(12px);
         touch-action: none;
         -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
+        user-select: none;
         transition:
           background 0.12s,
           transform 0.12s;
@@ -665,13 +667,13 @@
           top: 50%;
           left: 10px;
           transform: translateY(-50%);
-          grid-template-columns: repeat(3, 60px);
-          grid-template-rows: repeat(2, 60px);
-          gap: 9px;
+          grid-template-columns: repeat(3, 64px);
+          grid-template-rows: repeat(2, 64px);
+          gap: 10px;
         }
         #dpad button {
-          font-size: 22px;
-          border-radius: 17px;
+          font-size: 24px;
+          border-radius: 18px;
         }
         #toast {
           bottom: auto;
@@ -683,9 +685,13 @@
       }
       @media (max-width: 420px) {
         #dpad {
-          grid-template-columns: repeat(3, 54px);
-          grid-template-rows: repeat(2, 54px);
-          gap: 7px;
+          grid-template-columns: repeat(3, 60px);
+          grid-template-rows: repeat(2, 60px);
+          gap: 9px;
+        }
+        #dpad button {
+          font-size: 23px;
+          border-radius: 17px;
         }
         #hud .brand h1 {
           font-size: 18px;
@@ -3437,7 +3443,8 @@
       };
       const keys = new Set();
       const touchMove = { f: false, b: false, l: false, r: false };
-      const dpadPtrs = new Map(); // pointerId -> direction currently held on the pad
+      const dpadPtrs = new Map(); // mouse/pen pointerId -> direction held on the pad
+      const padTouches = new Map(); // touch identifier -> direction held on the pad
       let started = false,
         locked = false,
         lookId = null,
@@ -3491,6 +3498,7 @@
         // if no finger is on the pad any more, nothing may keep walking
         if (
           dpadPtrs.size === 0 &&
+          padTouches.size === 0 &&
           (touchMove.f || touchMove.b || touchMove.l || touchMove.r)
         )
           syncDpad();
@@ -3684,6 +3692,7 @@
         pinch = 0;
         keys.clear();
         dpadPtrs.clear();
+        padTouches.clear();
         touchMove.f = touchMove.b = touchMove.l = touchMove.r = false;
         document
           .querySelectorAll('#dpad button.press')
@@ -3828,32 +3837,98 @@
         { passive: false },
       );
 
+      const padBtnList = [...document.querySelectorAll('#dpad button')];
+      function padDirAt(x, y) {
+        for (const b of padBtnList) {
+          const r = b.getBoundingClientRect();
+          if (
+            x >= r.left - 6 &&
+            x <= r.right + 6 &&
+            y >= r.top - 6 &&
+            y <= r.bottom + 6
+          )
+            return b.dataset.move;
+        }
+        return null;
+      }
       function syncDpad() {
         touchMove.f = touchMove.b = touchMove.l = touchMove.r = false;
         for (const m of dpadPtrs.values()) touchMove[m] = true;
+        for (const m of padTouches.values()) touchMove[m] = true;
+        for (const b of padBtnList)
+          b.classList.toggle('press', !!touchMove[b.dataset.move]);
       }
-      document.querySelectorAll('#dpad button').forEach((btn) => {
+      /* touch: the live touch list is the only truth, so a lost event can't leave a finger stuck */
+      document.addEventListener(
+        'touchstart',
+        (e) => {
+          if (!document.body.classList.contains('touch')) return;
+          // drop anything whose finger is not on the glass right now
+          const live = new Set([...e.touches].map((t) => t.identifier));
+          for (const id of [...padTouches.keys()])
+            if (!live.has(id)) padTouches.delete(id);
+          let hit = false;
+          for (const t of e.changedTouches) {
+            const d = padDirAt(t.clientX, t.clientY);
+            if (d) {
+              padTouches.set(t.identifier, d);
+              hit = true;
+            }
+          }
+          if (hit) {
+            e.preventDefault();
+            syncDpad();
+          }
+        },
+        { passive: false },
+      );
+      document.addEventListener(
+        'touchmove',
+        (e) => {
+          if (!padTouches.size) return;
+          for (const t of e.changedTouches) {
+            if (!padTouches.has(t.identifier)) continue;
+            const d = padDirAt(t.clientX, t.clientY);
+            if (d) padTouches.set(t.identifier, d);
+            else padTouches.delete(t.identifier);
+          }
+          e.preventDefault();
+          syncDpad();
+        },
+        { passive: false },
+      );
+      function padTouchEnd(e) {
+        for (const t of e.changedTouches) padTouches.delete(t.identifier);
+        const live = new Set([...e.touches].map((t) => t.identifier));
+        for (const id of [...padTouches.keys()])
+          if (!live.has(id)) padTouches.delete(id);
+        if (e.touches.length === 0) {
+          padTouches.clear();
+          dpadPtrs.clear();
+        }
+        syncDpad();
+      }
+      document.addEventListener('touchend', padTouchEnd, { passive: true });
+      document.addEventListener('touchcancel', padTouchEnd, { passive: true });
+      /* mouse / pen only — touch is handled above, so the two never fight */
+      padBtnList.forEach((btn) => {
         const m = btn.dataset.move;
         btn.addEventListener('pointerdown', (e) => {
+          if (e.pointerType === 'touch') return;
           e.preventDefault();
           try {
             btn.setPointerCapture(e.pointerId);
           } catch (_) {}
           dpadPtrs.set(e.pointerId, m);
-          btn.classList.add('press');
           syncDpad();
         });
-        const off = (e) => {
-          if (dpadPtrs.delete(e.pointerId)) syncDpad();
-          if (![...dpadPtrs.values()].includes(m))
-            btn.classList.remove('press');
-        };
         ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) =>
-          btn.addEventListener(t, off),
+          btn.addEventListener(t, (e) => {
+            if (dpadPtrs.delete(e.pointerId)) syncDpad();
+          }),
         );
         btn.addEventListener('contextmenu', (e) => e.preventDefault());
       });
-      // belt and braces: any release anywhere clears that pointer's walk command
       ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) =>
         window.addEventListener(t, (e) => {
           if (dpadPtrs.delete(e.pointerId)) syncDpad();
