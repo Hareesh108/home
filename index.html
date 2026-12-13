@@ -1904,6 +1904,8 @@
       addBlock(0, OW, 0, ZRO, -0.16, 0.004, M.concrete, false);
       floorPlane(X0, X1, ZW1, ZR, 0.006, M.floor);
       floorPlane(X0, X1, ZKS, ZR, 0.014, M.bath);
+      // skylight opening in the roof slab, above the stair well (sunlight reaches the stair + hall)
+      const SKY = { x1: 4.8, x2: 6.0, z1: 9.9, z2: 11.1 };
       // ceiling ground floor
       ceilPlane(X0, X1, ZW1, ZR, GFH);
       // first floor slab (with stair void)
@@ -1933,7 +1935,11 @@
         F1 + 0.01,
         M.terrace,
       ); // rear terrace
-      ceilPlane(X0, X1, ZNH, ZBR, ROOF);
+      // first floor ceiling (cut around the roof skylight)
+      ceilPlane(X0, SKY.x1, ZNH, ZBR, ROOF);
+      ceilPlane(SKY.x2, X1, ZNH, ZBR, ROOF);
+      ceilPlane(SKY.x1, SKY.x2, ZNH, SKY.z1, ROOF);
+      ceilPlane(SKY.x1, SKY.x2, SKY.z2, ZBR, ROOF);
 
       /* ---------------- stairs (switchback, walkable) ---------------- */
       const stairSteps = [];
@@ -2015,8 +2021,19 @@
       );
 
       /* ---------------- roof ---------------- */
+      // roof slab, cut for the skylight square over the stair well
       addBlock(
         -0.1,
+        SKY.x1,
+        ZNF,
+        ZBR + 0.15,
+        ROOF,
+        ROOF + 0.24,
+        M.concrete,
+        false,
+      );
+      addBlock(
+        SKY.x2,
         OW + 0.1,
         ZNF,
         ZBR + 0.15,
@@ -2025,6 +2042,162 @@
         M.concrete,
         false,
       );
+      addBlock(
+        SKY.x1,
+        SKY.x2,
+        ZNF,
+        SKY.z1,
+        ROOF,
+        ROOF + 0.24,
+        M.concrete,
+        false,
+      );
+      addBlock(
+        SKY.x1,
+        SKY.x2,
+        SKY.z2,
+        ZBR + 0.15,
+        ROOF,
+        ROOF + 0.24,
+        M.concrete,
+        false,
+      );
+
+      /* ---- roof skylight: square of glass over the staircase, open to the sky ---- */
+      const RT = ROOF + 0.24; // finished roof level
+      const skyMat = new THREE.MeshPhysicalMaterial({
+        color: 0xe8f6fb,
+        roughness: 0.02,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        emissive: 0xbfe0f2,
+        emissiveIntensity: 0.3,
+      });
+      function skyBar(x1, x2, z1, z2, y0, y1, mat) {
+        const m = box(x2 - x1, y1 - y0, z2 - z1, mat);
+        m.position.set((x1 + x2) / 2, (y0 + y1) / 2, (z1 + z2) / 2);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        house.add(m);
+        return m;
+      }
+      // raised curb around the opening
+      skyBar(
+        SKY.x1 - 0.12,
+        SKY.x1,
+        SKY.z1 - 0.12,
+        SKY.z2 + 0.12,
+        ROOF,
+        RT + 0.16,
+        M.concrete,
+      );
+      skyBar(
+        SKY.x2,
+        SKY.x2 + 0.12,
+        SKY.z1 - 0.12,
+        SKY.z2 + 0.12,
+        ROOF,
+        RT + 0.16,
+        M.concrete,
+      );
+      skyBar(
+        SKY.x1,
+        SKY.x2,
+        SKY.z1 - 0.12,
+        SKY.z1,
+        ROOF,
+        RT + 0.16,
+        M.concrete,
+      );
+      skyBar(
+        SKY.x1,
+        SKY.x2,
+        SKY.z2,
+        SKY.z2 + 0.12,
+        ROOF,
+        RT + 0.16,
+        M.concrete,
+      );
+      // slim black steel cap + glazing frame
+      skyBar(
+        SKY.x1 - 0.12,
+        SKY.x1 + 0.05,
+        SKY.z1 - 0.12,
+        SKY.z2 + 0.12,
+        RT + 0.16,
+        RT + 0.22,
+        M.metal,
+      );
+      skyBar(
+        SKY.x2 - 0.05,
+        SKY.x2 + 0.12,
+        SKY.z1 - 0.12,
+        SKY.z2 + 0.12,
+        RT + 0.16,
+        RT + 0.22,
+        M.metal,
+      );
+      skyBar(
+        SKY.x1,
+        SKY.x2,
+        SKY.z1 - 0.12,
+        SKY.z1 + 0.05,
+        RT + 0.16,
+        RT + 0.22,
+        M.metal,
+      );
+      skyBar(
+        SKY.x1,
+        SKY.x2,
+        SKY.z2 - 0.05,
+        SKY.z2 + 0.12,
+        RT + 0.16,
+        RT + 0.22,
+        M.metal,
+      );
+      // laminated glass, one cross mullion
+      const skyGlass = box(
+        SKY.x2 - SKY.x1 + 0.04,
+        0.028,
+        SKY.z2 - SKY.z1 + 0.04,
+        skyMat,
+      );
+      skyGlass.position.set(
+        (SKY.x1 + SKY.x2) / 2,
+        RT + 0.195,
+        (SKY.z1 + SKY.z2) / 2,
+      );
+      skyGlass.castShadow = false;
+      skyGlass.receiveShadow = false;
+      house.add(skyGlass);
+      skyBar(
+        (SKY.x1 + SKY.x2) / 2 - 0.025,
+        (SKY.x1 + SKY.x2) / 2 + 0.025,
+        SKY.z1,
+        SKY.z2,
+        RT + 0.19,
+        RT + 0.24,
+        M.metal,
+      );
+      skyBar(
+        SKY.x1,
+        SKY.x2,
+        (SKY.z1 + SKY.z2) / 2 - 0.025,
+        (SKY.z1 + SKY.z2) / 2 + 0.025,
+        RT + 0.19,
+        RT + 0.24,
+        M.metal,
+      );
+      // daylight falling down the stair well
+      const skyCx = (SKY.x1 + SKY.x2) / 2,
+        skyCz = (SKY.z1 + SKY.z2) / 2;
+      const skyLight = new THREE.SpotLight(0xfff5e4, 0, 13, 0.78, 0.92, 1.0);
+      skyLight.position.set(OW - skyCx, ROOF - 0.1, skyCz);
+      skyLight.target.position.set(OW - skyCx, 0, skyCz);
+      scene.add(skyLight);
+      scene.add(skyLight.target);
       // roof parapet (front + sides + rear over enclosed block)
       addBlock(
         -0.1,
@@ -3039,6 +3212,9 @@
         });
         M.lamp.emissiveIntensity = 0.18 + num.lamp * (uiCeil ? 1 : 0.25);
         M.led.emissiveIntensity = uiLed ? 0.4 + num.led * 2.4 : 0.1;
+        const dayK = Math.max(0, num.sunAmt - 0.3) / 0.85;
+        skyLight.intensity = 20 * dayK;
+        skyMat.emissiveIntensity = 0.1 + 0.22 * num.sunAmt;
         const extF = (0.1 + num.interior * 0.9) * 2.6;
         [porchLight, eaveLight, terraceLight, frontTerraceLight].forEach(
           (l) => {
