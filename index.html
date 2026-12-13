@@ -1305,7 +1305,8 @@
       /* ---------------- collision + mesh helpers ---------------- */
       const colliders = [];
       function addCollider(x1, x2, z1, z2, y0 = 0, y1 = 3) {
-        colliders.push({ x1, x2, z1, z2, y0, y1 });
+        // the whole model is authored right-to-left, then mirrored in x (see mirrorHouse)
+        colliders.push({ x1: OW - x2, x2: OW - x1, z1, z2, y0, y1 });
       }
       function box(w, h, d, mat) {
         return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -2863,7 +2864,7 @@
         ext = false,
       ) {
         const l = new THREE.PointLight(color, base, dist, 2);
-        l.position.set(x, y, z);
+        l.position.set(OW - x, y, z);
         l.userData.base = base;
         scene.add(l);
         if (!ext) interiorLights.push(l);
@@ -3047,10 +3048,66 @@
       }
 
       /* =========================================================================
+   LEFT/RIGHT MIRROR
+   The model was authored with the street frontage read left-to-right, which
+   put the entry door, stair and rear W.C. on the wrong side. Everything is
+   authored in plan coordinates and then mirrored once in x so that, standing
+   on the street, the entrance and staircase sit on the RIGHT exactly as drawn.
+   ========================================================================= */
+      (function mirrorHouse() {
+        const seen = new Set();
+        const m = new THREE.Matrix4().makeScale(-1, 1, 1);
+        house.traverse((o) => {
+          o.position.x = -o.position.x;
+          if (o.rotation) {
+            o.rotation.y = -o.rotation.y;
+            o.rotation.z = -o.rotation.z;
+          }
+          const g = o.geometry;
+          if (o.isMesh && g && !seen.has(g)) {
+            seen.add(g);
+            g.applyMatrix4(m);
+            const idx = g.index;
+            if (idx) {
+              const a = idx.array;
+              for (let i = 0; i < a.length; i += 3) {
+                const t = a[i + 1];
+                a[i + 1] = a[i + 2];
+                a[i + 2] = t;
+              }
+              idx.needsUpdate = true;
+            } else {
+              ['position', 'normal', 'uv'].forEach((name) => {
+                const at = g.attributes[name];
+                if (!at) return;
+                const s = at.itemSize,
+                  arr = at.array;
+                for (let i = 0; i < at.count; i += 3) {
+                  for (let k = 0; k < s; k++) {
+                    const p = (i + 1) * s + k,
+                      q = (i + 2) * s + k,
+                      t = arr[p];
+                    arr[p] = arr[q];
+                    arr[q] = t;
+                  }
+                }
+                at.needsUpdate = true;
+              });
+            }
+            if (g.computeBoundingBox) {
+              g.computeBoundingBox();
+              g.computeBoundingSphere();
+            }
+          }
+        });
+        house.position.x = OW;
+      })();
+
+      /* =========================================================================
    PLAYER + STAIRS
    ========================================================================= */
       const player = {
-        x: 5.95,
+        x: OW - 5.95,
         z: 4.9,
         level: 0,
         yaw: Math.PI,
@@ -3068,6 +3125,7 @@
         mouseDrag = null;
 
       function stairAt(x, z) {
+        x = OW - x; // authored coords
         if (x > 4.47 && x < 5.38 && z > 9.44 && z < 11.53)
           return (1.65 * (z - 9.444)) / 2.08;
         if (x > 4.46 && x < 6.28 && z > 11.51 && z < 12.43) return 1.65;
@@ -3168,8 +3226,8 @@
       const VIEWS = {
         front: { az: Math.PI, el: 0.14, dist: 24, label: 'Front' },
         rear: { az: 0, el: 0.16, dist: 24, label: 'Rear' },
-        left: { az: -Math.PI / 2, el: 0.16, dist: 25, label: 'Left side' },
-        right: { az: Math.PI / 2, el: 0.16, dist: 25, label: 'Right side' },
+        left: { az: Math.PI / 2, el: 0.16, dist: 25, label: 'Left side' },
+        right: { az: -Math.PI / 2, el: 0.16, dist: 25, label: 'Right side' },
         roof: {
           az: Math.PI - 0.45,
           el: 1.02,
@@ -3404,7 +3462,7 @@
           document
             .getElementById('crosshair')
             .classList.toggle('on', !IS_TOUCH);
-          player.x = 5.95;
+          player.x = OW - 5.95;
           player.z = 4.9;
           player.level = 0;
           player.yaw = Math.PI;
@@ -3613,7 +3671,7 @@
         ],
       };
       function mapX(x) {
-        return MAP_M + (x + 0.4) * mapScale;
+        return MAP_M + (OW - x + 0.4) * mapScale;
       }
       function mapY(z) {
         return MAP_H - MAP_M - (z + 0.4) * mapScale;
@@ -3647,7 +3705,7 @@
           svc: 'rgba(160,180,190,.35)',
         };
         rooms.forEach((r) => {
-          const x = mapX(r.x1),
+          const x = mapX(r.x2),
             y = mapY(r.z2),
             w = (r.x2 - r.x1) * mapScale,
             h = (r.z2 - r.z1) * mapScale;
@@ -3665,14 +3723,14 @@
         });
         mctx.strokeStyle = 'rgba(217,180,131,.55)';
         mctx.lineWidth = 1;
-        mctx.strokeRect(mapX(0), mapY(ZRO), OW * mapScale, ZRO * mapScale);
+        mctx.strokeRect(mapX(OW), mapY(ZRO), OW * mapScale, ZRO * mapScale);
         const px = mapX(player.x),
           py = mapY(player.z);
         const fx = -Math.sin(player.yaw),
           fz = -Math.cos(player.yaw);
         mctx.save();
         mctx.translate(px, py);
-        mctx.rotate(Math.atan2(fx, -fz));
+        mctx.rotate(Math.atan2(-fx, -fz));
         mctx.fillStyle = '#d9b483';
         mctx.beginPath();
         mctx.moveTo(0, -5.6);
